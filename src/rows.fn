@@ -1,0 +1,157 @@
+# Rows whose fields are read by the name of their column.
+
+import parse {parse_records, Record, Separator}
+
+export {parse_rows, name_columns, name_fields, Row, Columns, RowsError}
+
+# Where the names of the columns come from: the first row, or the caller for
+# text without a header.
+Columns = [FromHeader, Named(List(Str))]
+
+# Why text cannot be read as rows with named columns.
+RowsError = [
+  StrayQuote({line: Nat}),
+  UnclosedQuote({line: Nat}),
+  MissingHeader,
+  RepeatedColumn(Str),
+  WrongFieldCount({line: Nat, expected: Nat, found: Nat}),
+]
+
+# Returns the rows below the header, with their columns named.
+#
+# Reads the text as `parse` does. Also fails with `MissingHeader` if the header
+# should be there and the text has no rows, `RepeatedColumn` if two columns have
+# the same name, unless it is empty, and `WrongFieldCount` if a row has more or
+# fewer fields than there are columns.
+parse_rows : (Str, Separator, Columns) -> Result(List(Row), RowsError)
+parse_rows(text, separator, columns) -> (
+  (records, _) = parse_records(text, separator, 1)?
+  (names, below) = name_columns(columns, records)?
+  below.try_map(|record| name_fields(record, names))
+)
+expect parse_rows("name,age\nAda,36\n", Comma, FromHeader)
+  .map(|rows| rows.map(.get("age"))) == Ok([Ok("36")])
+expect parse_rows("Ada,36\n", Comma, Named(["name", "age"]))
+  .map(|rows| rows.map(.get("age"))) == Ok([Ok("36")])
+expect parse_rows("name,age\nAda\n", Comma, FromHeader).map(.size())
+  == Error(WrongFieldCount({line: 2, expected: 2, found: 1}))
+
+expect parse_rows("", Comma, FromHeader).map(.size()) == Error(MissingHeader)
+expect parse_rows("", Comma, Named(["a"])).map(.size()) == Ok(0)
+expect parse_rows("a\n", Comma, FromHeader).map(.size()) == Ok(0)
+expect parse_rows("a,b,a\n", Comma, FromHeader).map(.size()) == Error(RepeatedColumn("a"))
+expect parse_rows("a,,\n1,2,3", Comma, FromHeader).map(.size()) == Ok(1)
+expect parse_rows("a\n\n\n1,2", Comma, FromHeader).map(.size())
+  == Error(WrongFieldCount({line: 4, expected: 1, found: 2}))
+
+# The names of the columns, and the records below them.
+name_columns :
+  (Columns, List(Record)) ->
+    Result((List(Str), List(Record)), [MissingHeader, RepeatedColumn(Str)])
+name_columns(FromHeader, []) -> Error(MissingHeader)
+name_columns(FromHeader, [{fields, *}, *records]) -> Ok((distinct(fields)?, records))
+name_columns(Named(names), records) -> Ok((distinct(names)?, records))
+
+distinct : List(Str) -> Result(List(Str), [RepeatedColumn(Str)])
+distinct(names) -> (
+  counts = Map.counted(names)
+  names.find(|name| !name.is_empty() & counts.get(name).ok_or(0) > 1) is (
+    Ok(name) then Error(RepeatedColumn(name))
+    Error(_) then Ok(names)
+  )
+)
+
+name_fields :
+  (Record, List(Str)) ->
+    Result(Row, [WrongFieldCount({line: Nat, expected: Nat, found: Nat})])
+name_fields({line, fields}, columns) ->
+  if fields.size() == columns.size() then Ok(Row({line, columns, fields}))
+  else Error(WrongFieldCount({line, expected: columns.size(), found: fields.size()}))
+
+# A row with a field for each named column.
+Row : {line: Nat, columns: List(Str), fields: List(Str)}.(
+  # Returns the field in the column, or `Error(MissingColumn(name))` if no
+  # column has the name.
+  get : (Row, Str) -> Result(Str, [MissingColumn(Str)])
+  get(Row({columns, fields, *}), column) -> columns
+    .find_index(|name| name == column)
+    .try_map(|at| fields.get(at))
+    .set_error(MissingColumn(column))
+  expect parse_rows("name,age\nAda,36\n", Comma, FromHeader)
+    .map(|rows| rows.map(.get("name"))) == Ok([Ok("Ada")])
+
+  expect ada.get("height") == Ok("")
+  expect ada.get("Name") == Error(MissingColumn("Name"))
+
+  # Returns the field in the column, converted by the function.
+  #
+  # Its error becomes the `reason` in `Invalid`, beside the line, the column
+  # and the text.
+  parse :
+    (Row, Str, Str -> Result(a, e)) ->
+      Result(
+        a,
+        [MissingColumn(Str), Invalid({line: Nat, column: Str, text: Str, reason: e})],
+      )
+  parse(row, column, convert) -> convert_field(row, column, row.get(column)?, convert)
+  expect parse_rows("name,age\nAda,36\nBo,?\n", Comma, FromHeader)
+    .map(|rows| rows.map(.parse("age", Nat.from_str)))
+    == Ok([Ok(36), Error(Invalid({line: 3, column: "age", text: "?", reason: Malformed}))])
+
+  expect ada.parse("name", Nat.from_str)
+    == Error(Invalid({line: 2, column: "name", text: "Ada", reason: Malformed}))
+
+  # Converts the field as `parse` does, or returns `Ok(Error(Missing))` if it is
+  # empty.
+  parse_optional :
+    (Row, Str, Str -> Result(a, e)) ->
+      Result(
+        Result(a, [Missing]),
+        [MissingColumn(Str), Invalid({line: Nat, column: Str, text: Str, reason: e})],
+      )
+  parse_optional(row, column, convert) -> (
+    text = row.get(column)?
+    if text.is_empty() then Ok(Error(Missing))
+    else convert_field(row, column, text, convert).map(Ok)
+  )
+  expect parse_rows("name,age\nAda,36\nBo,\n", Comma, FromHeader)
+    .map(|rows| rows.map(.parse_optional("age", Nat.from_str)))
+    == Ok([Ok(Ok(36)), Ok(Error(Missing))])
+
+  expect ada.parse_optional("name", Nat.from_str).is_error()
+  expect ada.parse_optional("Age", Nat.from_str) == Error(MissingColumn("Age"))
+
+  # Returns the number of the line the row starts on, the first being 1.
+  line : Row -> Nat
+  line(Row({line, *})) -> line
+  expect parse_rows("name\n\"A\nda\"\nBo\n", Comma, FromHeader)
+    .map(|rows| rows.map(.line())) == Ok([2, 4])
+
+  # Returns the names of the columns.
+  columns : Row -> List(Str)
+  columns(Row({columns, *})) -> columns
+  expect parse_rows("name,age\nAda,36\n", Comma, FromHeader)
+    .map(|rows| rows.map(.columns())) == Ok([["name", "age"]])
+
+  # Returns the fields, in the order of the columns.
+  fields : Row -> List(Str)
+  fields(Row({fields, *})) -> fields
+  expect parse_rows("name,age\nAda,36\n", Comma, FromHeader)
+    .map(|rows| rows.map(.fields())) == Ok([["Ada", "36"]])
+
+  # Returns whether two rows have the same line, columns and fields.
+  equals : (Row, Row) -> Bool
+
+  # Returns the row as Faun source writes it.
+  inspect : Row -> Str
+)
+
+convert_field :
+  (Row, Str, Str, Str -> Result(a, e)) ->
+    Result(a, [Invalid({line: Nat, column: Str, text: Str, reason: e})])
+convert_field(row, column, text, convert) -> convert(text).map_error(|reason|
+  Invalid({line: row.line(), column, text, reason})
+)
+
+ada : Row
+ada = Row({line: 2, columns: ["name", "age", "height"], fields: ["Ada", "36", ""]})

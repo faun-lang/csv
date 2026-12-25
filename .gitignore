@@ -1,0 +1,5 @@
+dist/
+site/
+/convert
+/totals
+/benchmarks/build/

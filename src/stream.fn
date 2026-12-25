@@ -1,0 +1,150 @@
+# Reading rows from a stream, so that the whole text is never in memory.
+
+import parse {parse_records, Separator}
+import rows {parse_rows, name_columns, name_fields, Row, Columns, RowsError}
+
+export {try_fold_rows!, FoldError}
+
+# Bytes read from a stream, or its end.
+Chunk = [Data(List(U8)), End]
+
+# Why a fold over a stream stopped: a failed read, bytes that are not UTF-8, text
+# that is not such CSV, or the function's own error.
+FoldError(f, e) = [Reading(f), NotUtf8({line: Nat}), Malformed(RowsError), Stopped(e)]
+
+# Calls the function with the state and each row in order, and returns the final
+# state. Only the rows being read are in memory.
+#
+# The input is `host.stdin`, an open file or a connection. Names the columns as
+# `parse_rows` does, and fails with its errors in `Malformed`.
+#
+# Stops at the first failure, when the function may have been passed some of the
+# rows before it. `Reading` contains a failed read's error, and `Stopped` the
+# function's own.
+#
+# ```faun
+# import csv {try_fold_rows!}
+#
+# main!(host) -> (
+#   total = try_fold_rows!(host.stdin, Comma, FromHeader, 0, |sum, row|
+#     row.parse("amount", Nat.from_str).map(|amount| sum + amount)
+#   )
+#   host.println!("${total}")
+#   host.exit!(if total.is_ok() then 0 else 1)
+# )
+# ```
+try_fold_rows! :
+  (r, Separator, Columns, s, (s, Row) => Result(s, e)) => Result(s, FoldError(f, e))
+  where r.read_some! : (r, Nat) => Result(Chunk, f)
+try_fold_rows!(input, separator, columns, state, step!) ->
+  fold_from!(input, separator, columns, 1, {bytes: [], quoted: False}, state, step!)
+
+# Bytes that do not end a row yet, and whether they end inside quotes.
+Unread = {bytes: List(U8), quoted: Bool}
+
+fold_from! :
+  (r, Separator, Columns, Nat, Unread, s, (s, Row) => Result(s, e)) =>
+    Result(s, FoldError(f, e))
+  where r.read_some! : (r, Nat) => Result(Chunk, f)
+fold_from!(input, separator, columns, line, unread, state, step!) ->
+  input.read_some!(65536).map_error(|reason| Reading(reason))? is (
+    Data(bytes) then (
+      {complete, rest} = split_rows(unread, bytes)
+      block = read_block(complete, separator, columns, line)?
+      next = fold_rows!(block.rows, state, step!)?
+      fold_from!(input, separator, block.columns, block.line, rest, next, step!)
+    )
+    End then (
+      block = read_block(unread.bytes, separator, columns, line)?
+      if block.columns == FromHeader return Error(Malformed(MissingHeader))
+      fold_rows!(block.rows, state, step!)
+    )
+  )
+
+fold_rows! : (List(Row), s, (s, Row) => Result(s, e)) => Result(s, FoldError(f, e))
+fold_rows!([], state, _) -> Ok(state)
+fold_rows!([row, *rows], state, step!) -> (
+  next = step!(state, row).map_error(|reason| Stopped(reason))?
+  fold_rows!(rows, next, step!)
+)
+
+# The rows in whole lines of the text, the columns of the rows after them, and
+# the number of the next line.
+read_block :
+  (List(U8), Separator, Columns, Nat) ->
+    Result(
+      {rows: List(Row), columns: Columns, line: Nat},
+      [NotUtf8({line: Nat}), Malformed(RowsError)],
+    )
+read_block(bytes, separator, columns, line) -> (
+  text = Str.from_utf8(bytes).map_error(|_| NotUtf8({line: line_not_utf8(bytes, line)}))?
+  (records, next_line) =
+    parse_records(text, separator, line).map_error(|reason| Malformed(reason))?
+  if columns == FromHeader & records.is_empty()
+    return Ok({rows: [], columns, line: next_line})
+  (names, below) = name_columns(columns, records).map_error(|reason| Malformed(reason))?
+  rows = below
+    .try_map(|record| name_fields(record, names))
+    .map_error(|reason| Malformed(reason))?
+  Ok({rows, columns: Named(names), line: next_line})
+)
+
+line_not_utf8 : (List(U8), Nat) -> Nat
+line_not_utf8(bytes, line) -> (
+  bytes.find_index(|byte| byte == '\n') is Ok(end) else return line
+  if Str.is_utf8(bytes.keep(end)) then line_not_utf8(bytes.drop(end + 1), line + 1)
+  else line
+)
+expect line_not_utf8(['a', '\n', 0xff, '\n'], 3) == 4
+
+# The bytes up to the last line break outside quotes, and those after it.
+split_rows : (Unread, List(U8)) -> {complete: List(U8), rest: Unread}
+split_rows({bytes, quoted}, more) -> (
+  {end, quoted: still_quoted} = last_break(more, 0, 0, quoted)
+  if end == 0
+    return {complete: [], rest: {bytes: bytes.concat(more), quoted: still_quoted}}
+  (complete, rest) = more.split_at(end)
+  {complete: bytes.concat(complete), rest: {bytes: rest, quoted: still_quoted}}
+)
+
+last_break : (List(U8), Nat, Nat, Bool) -> {end: Nat, quoted: Bool}
+last_break([], _, end, quoted) -> {end, quoted}
+last_break([byte, *rest], at, end, quoted) -> byte is (
+  '"' then last_break(rest, at + 1, end, !quoted)
+  '\n' if !quoted then last_break(rest, at + 1, at + 1, quoted)
+  _ then last_break(rest, at + 1, end, quoted)
+)
+expect split_rows({bytes: ['"', 'a'], quoted: True}, "\n\",b\nc".to_utf8()) == {
+  complete: "\"a\n\",b\n".to_utf8(),
+  rest: {bytes: ['c'], quoted: False},
+}
+expect split_rows({bytes: ['a'], quoted: False}, "\"\n".to_utf8())
+  == {complete: [], rest: {bytes: "a\"\n".to_utf8(), quoted: True}}
+
+# However a text is split into chunks, its rows are those of the whole text.
+read_chunks : (Str, Nat) -> Result(List(Row), FoldError([], []))
+read_chunks(text, size) -> (
+  {complete, remainder} = text.to_utf8().blocks(size)
+  start = {rows: [], columns: FromHeader, line: 1, unread: {bytes: [], quoted: False}}
+  last = complete.append(remainder).try_fold(start, |{rows, columns, line, unread}, chunk| (
+    split = split_rows(unread, chunk)
+    block = read_block(split.complete, Comma, columns, line)?
+    Ok({
+      rows: rows.concat(block.rows),
+      columns: block.columns,
+      line: block.line,
+      unread: split.rest,
+    })
+  ))?
+  read_block(last.unread.bytes, Comma, last.columns, last.line)
+    .map(|block| last.rows.concat(block.rows))
+)
+
+expect [
+  "a,b\n1,2\n3,4\n",
+  "\u{feff}a,b\r\n\r\n\"1\r\n\n\"\"\",é\r\n\u{feff},\n\n3,\"\"",
+  "\n\n\"a\nb\"\r1\r2\n3\n",
+].all(|text| [1, 2, 3, 5, 100].all(|size|
+  read_chunks(text, size)
+    == parse_rows(text, Comma, FromHeader).map_error(|reason| Malformed(reason))
+))

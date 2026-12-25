@@ -1,0 +1,41 @@
+# Writing rows of fields as text.
+
+import parse {Separator, separator_byte}
+
+export {write}
+
+# Returns the rows as text, each on a line that ends with `\n`.
+#
+# Puts a field in quotes only where it needs them, so `parse` returns the same
+# rows. A row with no fields is a blank line, which `parse` skips.
+write : (List(List(Str)), Separator) -> Str
+write(rows, separator) -> (
+  byte = separator_byte(separator)
+  between = Str.from_utf8([byte]).ok_or("")
+  rows.map(|fields| (
+    # Without quotes it would be a blank line.
+    if fields == [""] return "\"\"\n"
+    fields.map(|field| quote(field, byte)).join(between).concat("\n")
+  )).join("")
+)
+expect write([["name", "town"], ["Ada", "London, UK"]], Comma)
+  == "name,town\nAda,\"London, UK\"\n"
+expect write([["say \"hi\"", "2"]], Tab) == "\"say \"\"hi\"\"\"\t2\n"
+
+expect write([], Comma) == "" & write([[]], Comma) == "\n"
+expect write([[""], ["", ""]], Comma) == "\"\"\n,\n"
+expect write([["a,b", " c "]], Semicolon) == "a,b; c \n"
+
+quote : (Str, U8) -> Str
+quote(field, separator) -> (
+  if !needs_quotes(field, separator) return field
+  doubled = field.split("\"").join("\"\"")
+  "\"${doubled}\""
+)
+
+# A byte order mark at the start of the text would not be read as part of a field.
+needs_quotes : (Str, U8) -> Bool
+needs_quotes(field, separator) -> field.starts_with("\u{feff}")
+  | field.to_utf8().any(|byte|
+    byte == separator | byte == '"' | byte == '\n' | byte == '\r'
+  )

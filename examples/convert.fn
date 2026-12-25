@@ -1,0 +1,35 @@
+# Rewrites standard input with another separator, such as CSV as TSV:
+#
+#     faun run examples/convert.fn comma tab < in.csv > out.tsv
+
+package {uses: {csv: "../src/csv"}}
+
+import faun.host {Host}
+import csv {parse, write, Separator}
+
+separator : List(U8) -> Result(Separator, [UnknownSeparator])
+separator(name) -> Str.from_utf8(name) is (
+  Ok("comma") then Ok(Comma)
+  Ok("semicolon") then Ok(Semicolon)
+  Ok("tab") then Ok(Tab)
+  Ok("pipe") then Ok(Pipe)
+  _ then Error(UnknownSeparator)
+)
+expect separator("tab".to_utf8()) == Ok(Tab)
+
+run! : Host => _
+run!(host) -> (
+  host.args!() is [_, from, to] else return Error(ExpectedTwoSeparators)
+  before = separator(from)?
+  after = separator(to)?
+  rows = parse(host.stdin.read_text!()?, before)?
+  host.stdout.write!(write(rows, after).to_utf8())
+)
+
+main!(host) -> host.exit!(run!(host) is (
+  Ok(_) then 0
+  Error(reason) then (
+    _ = host.stderr.write!("convert: ${reason}\n".to_utf8())
+    1
+  )
+))

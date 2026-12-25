@@ -1,0 +1,14 @@
+# Adds up a column of standard input, a row at a time.
+
+package {uses: {csv: "../src/csv"}}
+
+import csv {try_fold_rows!}
+
+main!(host) -> (
+  total = try_fold_rows!(host.stdin, Comma, FromHeader, 0, |sum, row|
+    row.parse("id", Nat.from_str).map(|id| sum + id)
+  )
+  total is Ok(sum) else return host.exit!(1)
+  host.println!("${sum}")
+  host.exit!(0)
+)

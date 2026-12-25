@@ -1,0 +1,35 @@
+# Read and write CSV: text in rows of fields, separated by commas or tabs.
+
+package {}
+
+import parse {parse, Separator}
+import rows {parse_rows, Row, Columns, RowsError}
+import stream {try_fold_rows!, FoldError}
+import write {write}
+
+export {
+  parse,
+  write,
+  parse_rows,
+  try_fold_rows!,
+  Row,
+  Columns,
+  Separator,
+  RowsError,
+  FoldError,
+}
+
+# What is written reads back the same.
+expect [Comma, Semicolon, Tab, Pipe].all(|separator| (
+  rows = [
+    ["plain", "", " spaces ", "é🦌"],
+    ["a,b", "a;b", "a\tb", "a|b"],
+    ["\"", "\"\"", "say \"hi\"", "it's"],
+    ["\n", "\r", "\r\n", "two\nlines"],
+    [""],
+    ["", ""],
+    ["\u{feff}"],
+  ]
+  parse(write(rows, separator), separator) == Ok(rows)
+    & rows.all(|row| parse(write([row], separator), separator) == Ok([row]))
+))

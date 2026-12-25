@@ -1,0 +1,29 @@
+# Adds up the sales of each region in CSV on standard input, of any size:
+#
+#     printf 'region,amount\nnorth,12\nsouth,7\nnorth,5\n' | faun run examples/totals.fn
+
+package {uses: {csv: "../src/csv"}}
+
+import csv {try_fold_rows!, write, Row}
+
+add : (Map(Str, Nat), Row) -> _
+add(totals, row) -> (
+  region = row.get("region")?
+  amount = row.parse("amount", Nat.from_str)?
+  Ok(totals.update_or(region, 0, |total| total + amount))
+)
+
+main!(host) -> (
+  read = try_fold_rows!(host.stdin, Comma, FromHeader, Map.empty, add)
+  read is (
+    Ok(totals) then (
+      rows = totals.to_list().map(|(region, total)| [region, "${total}"])
+      host.print!(write([["region", "total"], *rows], Comma))
+      host.exit!(0)
+    )
+    Error(reason) then (
+      _ = host.stderr.write!("totals: ${reason}\n".to_utf8())
+      host.exit!(1)
+    )
+  )
+)

@@ -1,0 +1,132 @@
+# Reading text as rows of fields (RFC 4180).
+
+export {parse, parse_records, Record, Separator, separator_byte}
+
+# The character between two fields.
+Separator = [Comma, Semicolon, Tab, Pipe]
+
+# Returns the rows of the text, each a list of its fields.
+#
+# A field in quotes may contain separators, line breaks and quotes, which are
+# written twice. Spaces are part of a field. Skips blank lines and a byte order
+# mark at the start. Rows may differ in size.
+#
+# Fails with `StrayQuote` if a quote is inside a field without quotes, or text
+# follows the closing quote. Fails with `UnclosedQuote` at the line of an
+# opening quote that is never closed.
+parse :
+  (Str, Separator) ->
+    Result(List(List(Str)), [StrayQuote({line: Nat}), UnclosedQuote({line: Nat})])
+parse(text, separator) ->
+  parse_records(text, separator, 1).map(|(records, _)| records.map(.fields))
+expect parse("name,town\nAda,\"London, UK\"\n", Comma)
+  == Ok([["name", "town"], ["Ada", "London, UK"]])
+expect parse("\"say \"\"hi\"\"\"\t2", Tab) == Ok([["say \"hi\"", "2"]])
+expect parse("a\nb,5\" nail", Comma) == Error(StrayQuote({line: 2}))
+expect parse("a,\"b", Comma) == Error(UnclosedQuote({line: 1}))
+
+expect parse("", Comma) == Ok([]) & parse("\n\r\n\r", Comma) == Ok([])
+expect parse("\"\"", Comma) == Ok([[""]])
+expect parse(",", Comma) == Ok([["", ""]]) & parse("a,\n", Comma) == Ok([["a", ""]])
+expect parse("a\n\nb", Comma) == Ok([["a"], ["b"]])
+expect parse("a,b\r\nc,d\re,f\ng", Comma) == Ok([["a", "b"], ["c", "d"], ["e", "f"], ["g"]])
+expect parse(" a , \u{e9}", Comma) == Ok([[" a ", " é"]])
+expect parse("\u{feff}\"a\",b", Comma) == Ok([["a", "b"]])
+expect parse("a,b;c", Semicolon) == Ok([["a,b", "c"]])
+expect parse("\"a\r\n\nb\",\"\"\"\"", Comma) == Ok([["a\r\n\nb", "\""]])
+expect ["\"a\"b", "\"a\" ,b", "a\"", " \"a\"", "\"a\"\"\"b"].all(|text|
+  parse(text, Comma) == Error(StrayQuote({line: 1}))
+)
+expect ["\"", "\"\"\"", "\"a\"\"", "\"a,b\n"].all(|text|
+  parse(text, Comma) == Error(UnclosedQuote({line: 1}))
+)
+expect parse("\"\n\n\"\n\n\"", Comma) == Error(UnclosedQuote({line: 5}))
+
+# A row, and the line it starts on.
+Record = {line: Nat, fields: List(Str)}
+
+# The rows of text whose first line has the number `line`, and the number of
+# the line after them.
+parse_records :
+  (Str, Separator, Nat) ->
+    Result((List(Record), Nat), [StrayQuote({line: Nat}), UnclosedQuote({line: Nat})])
+parse_records(text, separator, line) -> (
+  text = if line == 1 then text.drop_prefix("\u{feff}") else text
+  read_records(text.to_utf8(), separator_byte(separator), line, [])
+)
+expect parse_records("a\n\n\"b\nc\"\nd\n", Comma, 1) == Ok((
+  [
+    {line: 1, fields: ["a"]},
+    {line: 3, fields: ["b\nc"]},
+    {line: 5, fields: ["d"]},
+  ],
+  6,
+))
+
+separator_byte : Separator -> U8
+separator_byte(Comma) -> ','
+separator_byte(Semicolon) -> ';'
+separator_byte(Tab) -> '\t'
+separator_byte(Pipe) -> '|'
+
+read_records :
+  (List(U8), U8, Nat, List(Record)) ->
+    Result((List(Record), Nat), [StrayQuote({line: Nat}), UnclosedQuote({line: Nat})])
+read_records([], _, line, records) -> Ok((records, line))
+read_records(['\r', '\n', *rest], separator, line, records) ->
+  read_records(rest, separator, line + 1, records)
+read_records([('\r' | '\n'), *rest], separator, line, records) ->
+  read_records(rest, separator, line + 1, records)
+read_records(input, separator, line, records) -> (
+  (fields, last_line, rest) = read_fields(input, separator, line, [])?
+  read_records(rest, separator, last_line, records.append({line, fields}))
+)
+
+# The fields up to the end of the row, the line it ends on, and what is left
+# from that line's end.
+read_fields :
+  (List(U8), U8, Nat, List(Str)) ->
+    Result(
+      (List(Str), Nat, List(U8)),
+      [StrayQuote({line: Nat}), UnclosedQuote({line: Nat})],
+    )
+read_fields(input, separator, line, fields) -> (
+  (field, last_line, rest) = input is (
+    ['"', *quoted] then (
+      (text, after) = read_quoted(quoted, []).set_error(UnclosedQuote({line}))?
+      (text, line + text.count(|byte| byte == '\n'), after)
+    )
+    _ then (
+      end = input.find_index(|byte| ends_plain(byte, separator)).ok_or(input.size())
+      (input.keep(end), line, input.drop(end))
+    )
+  )
+  fields = fields.append(text_of(field))
+  rest is (
+    [==separator, *next] then read_fields(next, separator, last_line, fields)
+    ([] | [('\r' | '\n'), *]) then Ok((fields, last_line, rest))
+    _ then Error(StrayQuote({line: last_line}))
+  )
+)
+
+ends_plain : (U8, U8) -> Bool
+ends_plain(byte, separator) ->
+  byte == separator | byte == '\n' | byte == '\r' | byte == '"'
+
+# The text before the closing quote, after what is already `read`, and what
+# follows that quote.
+read_quoted : (List(U8), List(U8)) -> Result((List(U8), List(U8)), [Unclosed])
+read_quoted(input, read) -> (
+  (piece, rest) = input.split_at(
+    input.find_index(|byte| byte == '"').set_error(Unclosed)?
+  )
+  text = if read.is_empty() then piece else read.concat(piece)
+  rest is (
+    [_, '"', *more] then read_quoted(more, text.append('"'))
+    _ then Ok((text, rest.drop(1)))
+  )
+)
+
+# A piece of a text between two ASCII characters, so it is UTF-8 as well.
+text_of : List(U8) -> Str
+text_of(bytes) -> Str.from_utf8(bytes).ok_or("")

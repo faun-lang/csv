@@ -1,0 +1,12 @@
+# Writes standard input's lines, split at spaces, as CSV.
+
+package {uses: {csv: "../src/csv"}}
+
+import csv {write}
+
+main!(host) -> (
+  host.stdin.read_lines!() is Ok(lines) else return host.exit!(1)
+  rows = lines.map(|line| line.split(" "))
+  host.print!(write(rows, Comma))
+  host.exit!(0)
+)

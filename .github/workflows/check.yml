@@ -1,0 +1,28 @@
+# Runs the library's expectations and its examples', and compares the examples
+# with Python's csv module and a public collection of CSV files, on every pull
+# request and on main.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/faun
+      - run: faun test src/csv.fn
+      - run: faun test examples/convert.fn
+      - run: faun docs src/csv.fn -o site --deny-warnings
+      - uses: actions/checkout@v7
+        with:
+          repository: sineemore/csv-test-data
+          ref: e4c25ebd65902671bc53eedc67275c2328067dbe
+          path: csv-test-data
+      - run: |
+          faun build --deny-warnings -o convert examples/convert.fn
+          faun build --deny-warnings -o totals examples/totals.fn
+          python3 tests/check.py ./convert ./totals csv-test-data
