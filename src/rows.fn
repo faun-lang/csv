@@ -4,11 +4,11 @@ import parse {parse_records, Record, Separator}
 
 export {parse_rows, name_columns, name_fields, Row, Columns, ParseError}
 
-# Where the names of the columns come from: the first row, or the caller for
+# The source of the columns' names: the first row, or a list that you pass for
 # text without a header.
 Columns = [FromHeader, Named(List(Str))]
 
-# Why text cannot be read as rows with named columns.
+# The reason that text cannot be read as rows with named columns.
 ParseError = [
   StrayQuote({line: Nat}),
   UnclosedQuote({line: Nat}),
@@ -19,10 +19,10 @@ ParseError = [
 
 # Returns the rows below the header, with their columns named.
 #
-# Reads the text as `parse` does. Also fails with `MissingHeader` if the header
-# should be there and the text has no rows, `RepeatedColumn` if two columns have
-# the same name, unless it is empty, and `WrongFieldCount` if a row has more or
-# fewer fields than there are columns.
+# Reads the text as `parse` does. Also fails with `MissingHeader` if the names
+# come from the header and the text has no rows, `RepeatedColumn` if two columns
+# have the same name, unless it is empty, and `WrongFieldCount` if a row has
+# more or fewer fields than there are columns.
 parse_rows : (Str, Separator, Columns) -> Result(List(Row), ParseError)
 parse_rows(text, separator, columns) -> (
   (records, _) = parse_records(text, separator, 1)?
@@ -85,8 +85,8 @@ Row : {line: Nat, columns: List(Str), fields: List(Str)}.(
 
   # Returns the field in the column, converted by the function.
   #
-  # Its error becomes the `reason` in `Invalid`, beside the line, the column
-  # and the text.
+  # If the function fails, returns `Invalid` with its error as the `reason`, and
+  # the line, the column and the text of the field.
   parse :
     (Row, Str, Str -> Result(a, e)) ->
       Result(
@@ -121,7 +121,7 @@ Row : {line: Nat, columns: List(Str), fields: List(Str)}.(
   expect ada.parse_optional("name", Nat.from_str).is_error()
   expect ada.parse_optional("Age", Nat.from_str) == Error(MissingColumn("Age"))
 
-  # Returns the number of the line the row starts on, the first being 1.
+  # Returns the number of the line that the row starts on, counted from 1.
   line : Row -> Nat
   line(Row({line, *})) -> line
   expect parse_rows("name\n\"A\nda\"\nBo\n", Comma, FromHeader)
@@ -142,7 +142,7 @@ Row : {line: Nat, columns: List(Str), fields: List(Str)}.(
   # Returns whether two rows have the same line, columns and fields.
   equals : (Row, Row) -> Bool
 
-  # Returns the row as Faun source writes it.
+  # Returns the row as it is written in Faun source.
   inspect : Row -> Str
 )
 

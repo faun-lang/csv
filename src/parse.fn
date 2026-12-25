@@ -7,9 +7,9 @@ Separator = [Comma, Semicolon, Tab, Pipe]
 
 # Returns the rows of the text, each a list of its fields.
 #
-# A field in quotes may contain separators, line breaks and quotes, which are
-# written twice. Spaces are part of a field. Skips blank lines and a byte order
-# mark at the start. Rows may differ in size.
+# A field in quotes may contain separators, line breaks and quotes, with each
+# quote written twice. Spaces are part of a field. Skips blank lines and a byte
+# order mark at the start. Rows may differ in size.
 #
 # For the bytes of a file, first call `Str.from_utf8`.
 #
@@ -84,8 +84,8 @@ read_records(input, separator, line, records) -> (
   read_records(rest, separator, last_line, records.append({line, fields}))
 )
 
-# The fields up to the end of the row, the line it ends on, and what is left
-# from that line's end.
+# The fields up to the end of the row, the line it ends on, and the rest of the
+# input from the line break on.
 read_fields :
   (List(U8), U8, Nat, List(Str)) ->
     Result(
@@ -115,8 +115,8 @@ ends_plain : (U8, U8) -> Bool
 ends_plain(byte, separator) ->
   byte == separator | byte == '\n' | byte == '\r' | byte == '"'
 
-# The text before the closing quote, after what is already `read`, and what
-# follows that quote.
+# The text of a field in quotes, which starts with the part in `read`, and the
+# input after its closing quote.
 read_quoted : (List(U8), List(U8)) -> Result((List(U8), List(U8)), [Unclosed])
 read_quoted(input, read) -> (
   (piece, rest) = input.split_at(
@@ -129,6 +129,7 @@ read_quoted(input, read) -> (
   )
 )
 
-# A piece of a text between two ASCII characters, so it is UTF-8 as well.
+# Cannot fail, since the bytes are a piece of a UTF-8 text cut at ASCII
+# characters.
 text_of : List(U8) -> Str
 text_of(bytes) -> Str.from_utf8(bytes).ok_or("")
