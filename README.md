@@ -29,44 +29,26 @@ expect people("name,age,email\nAda,x,\n")
 `map` in place of `try_map` keeps every row's result, to report all the
 mistakes in a file at once.
 
-`parse` and `write` work with plain lists of fields, without a header:
+`parse` and `encode` work with plain lists of fields, without a header:
 
 ```ruby
-import csv {parse, write}
+import csv {encode, parse}
 
 expect parse("a,\"b, c\"\n", Comma) == Ok([["a", "b, c"]])
-expect write([["a", "b, c"]], Semicolon) == "a;b, c\n"
+expect encode([["a", "b, c"]], Semicolon) == "a;b, c\n"
 ```
 
 `try_fold_rows!` reads a stream without keeping it in memory, as
 [`examples/totals.fn`](examples/totals.fn) does.
 [`examples/convert.fn`](examples/convert.fn) turns CSV into TSV and back.
 
-## Speed
+## Which to use
 
-Time as a multiple of what Rust's [csv](https://docs.rs/csv) takes for the same
-work. Below 1 is faster.
-
-| Work                |  Time |
-| ------------------- | ----: |
-| Parse plain fields  | 0.92x |
-| Parse quoted fields | 1.00x |
-| Decode records      | 1.18x |
-| Stream one column   | 1.58x |
-| Write rows          | 0.60x |
-
-[`benchmarks`](benchmarks) has the programs.
-
-## How to add to your project
-
-Each [release](https://github.com/faun-lang/csv/releases)'s notes give the line
-to add to your package's `uses`.
-
-## Releasing
-
-Push a version tag. The release workflow tests the library, bundles it,
-publishes the bundle on the tag's release, and publishes the documentation
-that `faun docs` writes to GitHub Pages.
+- **`parse_rows`** for text with named columns, or whose columns you can name.
+  Read a file with `read_text!`, and decode bytes with `Str.from_utf8`.
+- **`try_fold_rows!`** for a file too large for memory, or a connection. It reads
+  bytes and checks that they are UTF-8.
+- **`parse`** for rows of different sizes, or without names.
 
 ## Decisions
 
@@ -89,3 +71,34 @@ that `faun docs` writes to GitHub Pages.
   to open in a spreadsheet.
 - **Errors are tags with a line,** so they join a caller's own and read well when
   printed.
+
+## Beside Rust's csv crate
+
+The time this library takes as a multiple of the time
+[csv](https://docs.rs/csv) takes, so below 1 is faster. The
+[benchmarks](https://github.com/faun-lang/benchmarks) repository has the
+programs, in `libraries/csv`.
+
+| Case                   | Faun / Rust |
+| ---------------------- | ----------- |
+| Parse plain fields     | 0.62x       |
+| Decode records         | 0.71x       |
+| Parse quoted fields    | 0.82x       |
+| Stream one column      | 1.6x        |
+| Encode rows            | 2.1x        |
+
+## How to add to your project
+
+Each [release](https://github.com/faun-lang/csv/releases)'s notes give the line
+to add to your package's `uses`.
+
+## Releasing
+
+Push a version tag. The release workflow tests the library, bundles it,
+publishes the bundle on the tag's release, and publishes the documentation to
+GitHub Pages. A breaking change raises the minor version, and anything else the
+patch version.
+
+## License
+
+[Zero-Clause BSD](LICENSE), as Faun is.

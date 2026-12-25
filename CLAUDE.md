@@ -14,5 +14,6 @@ python3 tests/check.py ./convert ./totals ../csv-test-data
 ```
 
 Where the natural spelling runs slowly, report it to the compiler and keep the
-spelling. [`benchmarks/run.py`](benchmarks/run.py) shows what a change costs. It
-needs `faun`, `cargo` and `valgrind`.
+spelling. `python3 libraries/run.py csv` in a checkout of
+[benchmarks](https://github.com/faun-lang/benchmarks) beside this one shows what a
+change costs.
