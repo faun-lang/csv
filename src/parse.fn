@@ -11,6 +11,8 @@ Separator = [Comma, Semicolon, Tab, Pipe]
 # written twice. Spaces are part of a field. Skips blank lines and a byte order
 # mark at the start. Rows may differ in size.
 #
+# For the bytes of a file, first call `Str.from_utf8`.
+#
 # Fails with `StrayQuote` if a quote is inside a field without quotes, or text
 # follows the closing quote. Fails with `UnclosedQuote` at the line of an
 # opening quote that is never closed.

@@ -3,19 +3,19 @@
 package {}
 
 import parse {parse, Separator}
-import rows {parse_rows, Row, Columns, RowsError}
+import rows {parse_rows, Row, Columns, ParseError}
 import stream {try_fold_rows!, FoldError}
-import write {write}
+import encode {encode}
 
 export {
   parse,
-  write,
+  encode,
   parse_rows,
   try_fold_rows!,
   Row,
   Columns,
   Separator,
-  RowsError,
+  ParseError,
   FoldError,
 }
 
@@ -30,6 +30,6 @@ expect [Comma, Semicolon, Tab, Pipe].all(|separator| (
     ["", ""],
     ["\u{feff}"],
   ]
-  parse(write(rows, separator), separator) == Ok(rows)
-    & rows.all(|row| parse(write([row], separator), separator) == Ok([row]))
+  parse(encode(rows, separator), separator) == Ok(rows)
+    & rows.all(|row| parse(encode([row], separator), separator) == Ok([row]))
 ))

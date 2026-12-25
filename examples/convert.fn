@@ -5,7 +5,7 @@
 package {uses: {csv: "../src/csv"}}
 
 import faun.host {Host}
-import csv {parse, write, Separator}
+import csv {encode, parse, Separator}
 
 separator : List(U8) -> Result(Separator, [UnknownSeparator])
 separator(name) -> Str.from_utf8(name) is (
@@ -23,7 +23,7 @@ run!(host) -> (
   before = separator(from)?
   after = separator(to)?
   rows = parse(host.stdin.read_text!()?, before)?
-  host.stdout.write!(write(rows, after).to_utf8())
+  host.stdout.write!(encode(rows, after).to_utf8())
 )
 
 main!(host) -> host.exit!(run!(host) is (
