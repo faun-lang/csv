@@ -2,14 +2,14 @@
 
 import parse {parse_records, Record, Separator}
 
-export {parse_rows, name_columns, name_fields, Row, Columns, RowsError}
+export {parse_rows, name_columns, name_fields, Row, Columns, ParseError}
 
 # Where the names of the columns come from: the first row, or the caller for
 # text without a header.
 Columns = [FromHeader, Named(List(Str))]
 
 # Why text cannot be read as rows with named columns.
-RowsError = [
+ParseError = [
   StrayQuote({line: Nat}),
   UnclosedQuote({line: Nat}),
   MissingHeader,
@@ -23,7 +23,7 @@ RowsError = [
 # should be there and the text has no rows, `RepeatedColumn` if two columns have
 # the same name, unless it is empty, and `WrongFieldCount` if a row has more or
 # fewer fields than there are columns.
-parse_rows : (Str, Separator, Columns) -> Result(List(Row), RowsError)
+parse_rows : (Str, Separator, Columns) -> Result(List(Row), ParseError)
 parse_rows(text, separator, columns) -> (
   (records, _) = parse_records(text, separator, 1)?
   (names, below) = name_columns(columns, records)?

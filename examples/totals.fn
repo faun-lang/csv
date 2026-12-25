@@ -4,7 +4,7 @@
 
 package {uses: {csv: "../src/csv"}}
 
-import csv {try_fold_rows!, write, Row}
+import csv {encode, try_fold_rows!, Row}
 
 add : (Map(Str, Nat), Row) -> _
 add(totals, row) -> (
@@ -18,7 +18,7 @@ main!(host) -> (
   read is (
     Ok(totals) then (
       rows = totals.to_list().map(|(region, total)| [region, "${total}"])
-      host.print!(write([["region", "total"], *rows], Comma))
+      host.print!(encode([["region", "total"], *rows], Comma))
       host.exit!(0)
     )
     Error(reason) then (
