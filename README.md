@@ -77,15 +77,15 @@ expect encode([["a", "b, c"]], Semicolon) == "a;b, c\n"
 The time this library takes as a multiple of the time
 [csv](https://docs.rs/csv) takes, so below 1 is faster. The
 [benchmarks](https://github.com/faun-lang/benchmarks) repository has the
-programs, in `libraries/csv`.
+programs, in `libraries/csv`. Rust is built with link-time optimization.
 
 | Case                   | Faun / Rust |
 | ---------------------- | ----------- |
-| Parse plain fields     | 0.62x       |
-| Decode records         | 0.71x       |
-| Parse quoted fields    | 0.82x       |
+| Parse plain fields     | 0.55x       |
+| Parse quoted fields    | 0.67x       |
+| Decode records         | 0.82x       |
 | Stream one column      | 1.6x        |
-| Encode rows            | 2.1x        |
+| Encode rows            | 1.9x        |
 
 ## How to add to your project
 
