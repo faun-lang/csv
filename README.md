@@ -52,25 +52,36 @@ expect encode([["a", "b, c"]], Semicolon) == "a;b, c\n"
 
 ## Decisions
 
-- **The format is RFC 4180's,** and any line ending, blank lines and the byte
-  order mark that Excel writes are accepted as well.
-- **A stray quote is an error,** as in Go and Gleam. Other parsers guess, and a
-  wrong guess moves text into another column or row without a word.
-- **Named columns need rows of one size.** A row with a field too many or too few
-  is an error with its line. `parse` returns rows of any size.
-- **A decoder is a function of a row.** Elm's decoders are values to combine. Faun
-  stores no functions, and `?` already stops at the first failure.
-- **The caller says what an empty field means.** CSV cannot tell an empty text from
-  a missing one. `get` returns `""`, and `parse_optional` returns
-  `Error(Missing)`.
-- **There are four separators and no other options.** The type rules out one that
-  could not work, such as a quote.
-- **Nothing is trimmed or changed.** That includes a field that a spreadsheet would
-  run as a [formula](https://owasp.org/www-community/attacks/CSV_Injection), such as
-  `=1+1`. Check those before you write a file from other people's text for someone
-  to open in a spreadsheet.
-- **Errors are tags with a line,** so they join a caller's own and read well when
-  printed.
+The library reads the format in RFC 4180. It also accepts any line ending, blank
+lines, and the byte order mark that Excel writes.
+
+A quote in the wrong place is an error, as it is in Go and Gleam. Some parsers
+guess what was meant, and a wrong guess can move text into another column or row
+without anyone noticing.
+
+With named columns, a row with too many or too few fields is an error that gives
+its line number. `parse` accepts rows of any size.
+
+You decode a row with an ordinary function. Elm has decoder values that you
+combine, but Faun can't store functions, and `?` already stops at the first
+failure.
+
+CSV can't tell an empty text from a missing one, so you choose. `get` returns
+`""` for an empty field, and `parse_optional` returns `Error(Missing)`.
+
+You can choose between four separators, and there are no other options. The
+separator has its own type, so you can't pass one that wouldn't work, such as a
+quote.
+
+The library doesn't trim or change the text of a field, even when a spreadsheet
+would run it as a
+[formula](https://owasp.org/www-community/attacks/CSV_Injection), such as
+`=1+1`. If you write a file from other people's text and someone may open it in
+a spreadsheet, check for those first.
+
+Errors are tags, so you can combine them with your own errors and print them.
+The errors for a stray quote, an invalid field or the wrong number of fields
+have a line number.
 
 ## Beside Rust's csv crate
 
