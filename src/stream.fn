@@ -8,19 +8,19 @@ export {try_fold_rows!, FoldError}
 # Bytes read from a stream, or its end.
 Chunk = [Data(List(U8)), End]
 
-# Why a fold over a stream stopped: a failed read, bytes that are not UTF-8, text
-# that is not such CSV, or the function's own error.
+# The reason that a fold over a stream stopped: a failed read, bytes that are
+# not UTF-8, text that `parse_rows` would reject, or the function's own error.
 FoldError(f, e) = [Reading(f), InvalidUtf8({line: Nat}), InvalidCsv(ParseError), Stopped(e)]
 
 # Calls the function with the state and each row in order, and returns the final
 # state. Only the rows being read are in memory.
 #
 # The input is `host.stdin`, an open file or a connection. Names the columns as
-# `parse_rows` does, and fails with its errors in `InvalidCsv`.
+# `parse_rows` does, and returns the same errors in `InvalidCsv`.
 #
-# Stops at the first failure, when the function may have been passed some of the
-# rows before it. `Reading` contains a failed read's error, and `Stopped` the
-# function's own.
+# Stops at the first failure. By then, the function may have been called with
+# some of the rows before it. `Reading` contains a failed read's error, and
+# `Stopped` the function's own.
 #
 # ```faun
 # import csv {try_fold_rows!}
@@ -39,7 +39,7 @@ try_fold_rows! :
 try_fold_rows!(input, separator, columns, state, step!) ->
   fold_from!(input, separator, columns, 1, {bytes: [], quoted: False}, state, step!)
 
-# Bytes that do not end a row yet, and whether they end inside quotes.
+# The bytes after the last complete row, and whether they end inside quotes.
 Unread = {bytes: List(U8), quoted: Bool}
 
 fold_from! :
@@ -121,7 +121,8 @@ expect split_rows({bytes: ['"', 'a'], quoted: True}, "\n\",b\nc".to_utf8()) == {
 expect split_rows({bytes: ['a'], quoted: False}, "\"\n".to_utf8())
   == {complete: [], rest: {bytes: "a\"\n".to_utf8(), quoted: True}}
 
-# However a text is split into chunks, its rows are those of the whole text.
+# Reads the text in chunks of `size` bytes, to compare the rows with those of
+# `parse_rows`.
 read_chunks : (Str, Nat) -> Result(List(Row), FoldError([], []))
 read_chunks(text, size) -> (
   {complete, remainder} = text.to_utf8().blocks(size)
