@@ -1,6 +1,6 @@
 # Encoding rows of fields as text.
 
-import parse {Separator, separator_byte}
+import parse {Separator, separator_byte, ends_unquoted}
 
 export {encode}
 
@@ -25,10 +25,12 @@ expect encode([["say \"hi\"", "2"]], Tab) == "\"say \"\"hi\"\"\"\t2\n"
 expect encode([], Comma) == "" & encode([[]], Comma) == "\n"
 expect encode([[""], ["", ""]], Comma) == "\"\"\n,\n"
 expect encode([["a,b", " c "]], Semicolon) == "a,b; c \n"
+expect encode([["a,b", "a|b", "a\rb", "a\nb", "a\"b"]], Pipe)
+  == "a,b|\"a|b\"|\"a\rb\"|\"a\nb\"|\"a\"\"b\"\n"
 
 quote : (Str, U8) -> Str
 quote(field, separator) -> (
-  if !needs_quotes(field, separator) return field
+  needs_quotes(field, separator) else return field
   doubled = field.split("\"").join("\"\"")
   "\"${doubled}\""
 )
@@ -36,6 +38,4 @@ quote(field, separator) -> (
 # A byte order mark at the start of the text would not be read as part of a field.
 needs_quotes : (Str, U8) -> Bool
 needs_quotes(field, separator) -> field.starts_with("\u{feff}")
-  | field.to_utf8().any(|byte|
-    byte == separator | byte == '"' | byte == '\n' | byte == '\r'
-  )
+  | field.to_utf8().any(|byte| ends_unquoted(byte, separator))

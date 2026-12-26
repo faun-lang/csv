@@ -1,6 +1,6 @@
 # Reading text as rows of fields (RFC 4180).
 
-export {parse, parse_records, Record, Separator, separator_byte}
+export {parse, parse_records, Record, Separator, separator_byte, ends_unquoted}
 
 # The character between two fields.
 Separator = [Comma, Semicolon, Tab, Pipe]
@@ -99,8 +99,10 @@ read_fields(input, separator, line, fields) -> (
       (text, line + text.count(|byte| byte == '\n'), after)
     )
     _ then (
-      end = input.find_index(|byte| ends_plain(byte, separator)).ok_or(input.size())
-      (input.keep(end), line, input.drop(end))
+      (text, after) = input.split_at(
+        input.find_index(|byte| ends_unquoted(byte, separator)).ok_or(input.size())
+      )
+      (text, line, after)
     )
   )
   fields = fields.append(text_of(field))
@@ -111,9 +113,8 @@ read_fields(input, separator, line, fields) -> (
   )
 )
 
-ends_plain : (U8, U8) -> Bool
-ends_plain(byte, separator) ->
-  byte == separator | byte == '\n' | byte == '\r' | byte == '"'
+ends_unquoted : (U8, U8) -> Bool
+ends_unquoted(byte, separator) -> byte == separator | byte is ('\n' | '\r' | '"')
 
 # The text of a field in quotes, which starts with the part in `read`, and the
 # input after its closing quote.

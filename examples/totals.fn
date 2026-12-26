@@ -13,17 +13,14 @@ add(totals, row) -> (
   Ok(totals.update_or(region, 0, |total| total + amount))
 )
 
-main!(host) -> (
-  read = try_fold_rows!(host.stdin, Comma, FromHeader, Map.empty, add)
-  read is (
-    Ok(totals) then (
-      rows = totals.to_list().map(|(region, total)| [region, "${total}"])
-      host.print!(encode([["region", "total"], *rows], Comma))
-      host.exit!(0)
-    )
-    Error(reason) then (
-      _ = host.stderr.write!("totals: ${reason}\n".to_utf8())
-      host.exit!(1)
-    )
+main!(host) -> try_fold_rows!(host.stdin, Comma, FromHeader, Map.empty, add) is (
+  Ok(totals) then (
+    rows = totals.to_list().map(|(region, total)| [region, "${total}"])
+    host.print!(encode([["region", "total"], *rows], Comma))
+    host.exit!(0)
+  )
+  Error(reason) then (
+    _ = host.stderr.write!("totals: ${reason}\n".to_utf8())
+    host.exit!(1)
   )
 )
